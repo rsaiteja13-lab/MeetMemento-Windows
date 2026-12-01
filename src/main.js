@@ -20,7 +20,9 @@ const {
 } = require('./lib/zoom-detector');
 const { MeetingStore } = require('./lib/meeting-store');
 const {
+  AUTOMATIC_START_DELAY_MS,
   DETECTOR_INTERVAL_MS,
+  automaticRestartDelay,
   hasConfirmedMeetingEnded,
   shouldStartRecording,
   shouldStopRecording
@@ -42,6 +44,7 @@ let pendingCaptureSourceId = null;
 let selectedSource = null;
 let detectorTimer = null;
 let rendererHealthTimer = null;
+let retentionTimer = null;
 let captureStartupTimer = null;
 let captureFinalizationTimer = null;
 let detectorBusy = false;
@@ -50,6 +53,9 @@ let missedMeetingChecks = 0;
 let lastDetectedSourceId = null;
 let suppressAutomaticUntilMeetingEnds = false;
 let manualFallbackCapture = false;
+let automaticStartNotBefore = 0;
+let activeCaptureWasAutomatic = false;
+let activeCaptureStartedAt = 0;
 let appState = { captureState: 'ready', meetingState: 'not-running', statusMessage: null, activeSource: null };
 let quitting = false;
 let quitAfterSave = false;
@@ -227,6 +233,7 @@ async function pollMeeting() {
         send('capture:source-changed', { id: source.id, name: source.name });
       } else if (['ready', 'failed'].includes(appState.captureState)
           && !suppressAutomaticUntilMeetingEnds
+          && Date.now() >= automaticStartNotBefore
           && shouldStartRecording(confirmedMeetingChecks)
           && rendererReady
           && settingsStore.get().autoRecord
@@ -291,10 +298,38 @@ function queueTranscription(meeting) {
 
 function abortActiveRecording(message) {
   const recovered = recordingWriter.abort(message);
+  applyAutomaticCooldown(recovered?.durationSeconds * 1000);
   if (!recovered) return null;
   send('library:changed');
   queueTranscription(recovered);
   return recovered;
+}
+
+function applyAutomaticCooldown(recordingDurationMs = null) {
+  if (!activeCaptureWasAutomatic) {
+    activeCaptureStartedAt = 0;
+    return;
+  }
+  const duration = Number.isFinite(recordingDurationMs)
+    ? recordingDurationMs
+    : Math.max(0, Date.now() - activeCaptureStartedAt);
+  automaticStartNotBefore = Math.max(
+    automaticStartNotBefore,
+    Date.now() + automaticRestartDelay(duration)
+  );
+  confirmedMeetingChecks = 0;
+  lastDetectedSourceId = null;
+  activeCaptureWasAutomatic = false;
+  activeCaptureStartedAt = 0;
+}
+
+function runRetentionCleanup() {
+  if (!meetingStore) return;
+  const result = meetingStore.deleteExpiredRecordings(90);
+  if (result.deletedIds.length > 0 && rendererReady) send('library:changed');
+  if (result.failures.length > 0) {
+    console.warn(`MeetMemento could not delete ${result.failures.length} expired recordings.`);
+  }
 }
 
 function finishQuitIfRequested() {
@@ -349,6 +384,7 @@ function armCaptureStartupWatchdog(source) {
     pendingCaptureSourceId = null;
     selectedSource = null;
     manualFallbackCapture = false;
+    applyAutomaticCooldown();
     clearCaptureStartupWatchdog();
     if (recovery.allowed) {
       publishState({
@@ -393,6 +429,8 @@ async function startCapture(source, automatic) {
   if (!source || !rendererReady || !['ready', 'failed'].includes(appState.captureState)) return false;
   selectedSource = source;
   manualFallbackCapture = Boolean(source.manualFallback);
+  activeCaptureWasAutomatic = Boolean(automatic);
+  activeCaptureStartedAt = Date.now();
   missedMeetingChecks = 0;
   publishState({ captureState: 'starting', activeSource: source.name, statusMessage: null });
   armCaptureStartupWatchdog(source);
@@ -432,6 +470,7 @@ async function finishAndTranscribe(sessionId, details) {
   clearCaptureStartupWatchdog();
   clearCaptureFinalizationWatchdog();
   const meeting = recordingWriter.finish(sessionId, details);
+  applyAutomaticCooldown(meeting.durationSeconds * 1000);
   selectedSource = null;
   manualFallbackCapture = false;
   publishState({ captureState: 'ready', activeSource: null, statusMessage: 'Recording saved. Creating the transcript locally…' });
@@ -582,6 +621,8 @@ async function bootApplication() {
   recordingWriter = new RecordingWriter(recordingsRoot());
   transcriptService = new TranscriptService(resourcesPath('transcribe.ps1'));
   const recoveredMeetings = meetingStore.recoverInterruptedRecordings();
+  automaticStartNotBefore = Date.now() + AUTOMATIC_START_DELAY_MS;
+  runRetentionCleanup();
   registerIpc();
 
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => ['media', 'display-capture'].includes(permission));
@@ -617,6 +658,7 @@ async function bootApplication() {
   const hiddenLaunch = process.argv.includes('--hidden') && settingsStore.get().onboardingCompleted;
   if (!hiddenLaunch) showWindow();
   detectorTimer = setInterval(pollMeeting, DETECTOR_INTERVAL_MS);
+  retentionTimer = setInterval(runRetentionCleanup, 6 * 60 * 60 * 1000);
   rendererHealthTimer = setInterval(() => {
     if (rendererReady
         && isHeartbeatStale(rendererLastHeartbeatAt, Date.now(), RENDERER_HEARTBEAT_TIMEOUT_MS)) {
@@ -645,6 +687,7 @@ app.on('before-quit', (event) => {
   quitting = true;
   if (detectorTimer) clearInterval(detectorTimer);
   if (rendererHealthTimer) clearInterval(rendererHealthTimer);
+  if (retentionTimer) clearInterval(retentionTimer);
   clearCaptureStartupWatchdog();
   clearCaptureFinalizationWatchdog();
 });

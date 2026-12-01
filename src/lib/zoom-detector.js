@@ -30,6 +30,7 @@ const DEFINITE_MEETING_PATTERNS = [
 ];
 
 const EXCLUDED_PATTERNS = [
+  /^meetmemento\b/i,
   /^zoom$/i,
   /^zoom workplace$/i,
   /^microsoft teams$/i,

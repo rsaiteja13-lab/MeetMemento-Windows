@@ -33,6 +33,7 @@ test('does not treat unrelated windows as meetings', () => {
   assert.equal(chooseZoomSource([{ id: 'home', name: 'Zoom Workplace' }], true), null);
   assert.equal(chooseZoomSource([{ id: 'ended', name: 'Zoom Webinar has ended' }], true), null);
   assert.equal(chooseZoomSource([{ id: 'feedback', name: 'Post-meeting feedback - Zoom' }], true), null);
+  assert.equal(scoreSource({ name: 'MeetMemento — Meeting detected' }, new Set(['zoom'])), -1);
 });
 
 test('uses descriptive Zoom window text as the meeting name', () => {

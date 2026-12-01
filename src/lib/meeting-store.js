@@ -187,6 +187,23 @@ class MeetingStore {
     }
     return destination;
   }
+
+  deleteExpiredRecordings(days = 90, now = new Date()) {
+    const cutoff = now.getTime() - (days * 24 * 60 * 60 * 1000);
+    const deletedIds = [];
+    const failures = [];
+    for (const meeting of this.list()) {
+      const endedAt = Date.parse(meeting.endedAt || meeting.startedAt);
+      if (!Number.isFinite(endedAt) || endedAt >= cutoff) continue;
+      try {
+        fs.rmSync(this.folder(meeting), { recursive: true, force: true });
+        deletedIds.push(meeting.id);
+      } catch (error) {
+        failures.push({ id: meeting.id, message: error.message });
+      }
+    }
+    return { deletedIds, failures };
+  }
 }
 
 function readMetadataFile(filePath) {

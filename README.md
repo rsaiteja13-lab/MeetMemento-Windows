@@ -21,6 +21,7 @@ The first launch presents one guided setup. It enables automatic recording, opti
 ## How capture works
 
 - Meeting windows are detected in Zoom, Google Meet, Microsoft Teams, Webex, Slack Huddles, Jitsi, Whereby, RingCentral, GoTo, and unfamiliar apps with an unambiguous live-call title. Home screens, ended calls, and ordinary “meeting notes” windows are excluded.
+- Opening MeetMemento never starts a recording by itself. Automatic capture waits 15 seconds after launch, requires roughly eight seconds of the same stable meeting window, and applies a two-minute cooldown after an unusually short automatic recording so transient helper windows cannot create repeated 20-second files.
 - A stable 10 fps recording surface stays alive for the whole meeting. If the meeting app replaces its window during screen sharing or layout changes, the new source is attached without replacing the file's video track.
 - Windows loopback audio is mixed before it reaches the selected output device, so speakers, USB audio, Bluetooth headphones, and output-device changes are covered.
 - The current default microphone is echo-reduced, saved as a separate track, included in transcription input, and automatically reopened after an input-device change. It is not mixed over healthy system audio, which prevents duplicate playback and echo.
@@ -29,6 +30,7 @@ The first launch presents one guided setup. It enables automatic recording, opti
 - If Windows closes the renderer or the computer restarts unexpectedly, incomplete recordings are restored to the library on the next launch and eligible transcript jobs resume automatically.
 - Local transcripts use an installed Windows speech-recognition language. Video and audio still save if no compatible speech language is installed.
 - The recording library supports selection mode, Select all, and one confirmed move of multiple recordings to the Windows Recycle Bin.
+- Completed recording folders are permanently deleted after they become more than 90 days old. Cleanup runs at launch and every six hours while MeetMemento remains open in the system tray.
 
 ## Build from source
 
