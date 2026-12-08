@@ -65,6 +65,12 @@ function normalizeRunningApps(value) {
   return new Set(Array.isArray(value) ? value : []);
 }
 
+function normalizeExcludedSourceIds(value) {
+  if (!value) return new Set();
+  if (value instanceof Set) return value;
+  return new Set(Array.isArray(value) ? value : [value]);
+}
+
 function classifySource(source, runningApps = new Set()) {
   const name = String(source?.name || '').trim();
   const lower = name.toLowerCase();
@@ -115,8 +121,15 @@ function scoreSource(source, runningApps = new Set()) {
   return classifySource(source, runningApps)?.score ?? -1;
 }
 
-function chooseMeetingSource(sources, runningApps = new Set(), preferredId = null) {
+function chooseMeetingSource(
+  sources,
+  runningApps = new Set(),
+  preferredId = null,
+  excludedSourceIds = new Set()
+) {
+  const excluded = normalizeExcludedSourceIds(excludedSourceIds);
   const candidates = (sources || [])
+    .filter((source) => !excluded.has(source.id))
     .map((source) => ({ source, match: classifySource(source, runningApps) }))
     .filter((candidate) => candidate.match)
     .sort((left, right) => right.match.score - left.match.score
@@ -127,7 +140,8 @@ function chooseMeetingSource(sources, runningApps = new Set(), preferredId = nul
   return selected ? { ...selected.source, ...selected.match } : null;
 }
 
-function chooseManualSource(sources) {
+function chooseManualSource(sources, excludedSourceIds = new Set()) {
+  const excluded = normalizeExcludedSourceIds(excludedSourceIds);
   const excludedWindowNames = [
     /^MeetMemento$/i,
     /^Program Manager$/i,
@@ -137,7 +151,9 @@ function chooseManualSource(sources) {
   ];
   const selected = (sources || []).find((source) => {
     const name = String(source?.name || '').trim();
-    return name && !excludedWindowNames.some((pattern) => pattern.test(name));
+    return name
+      && !excluded.has(source.id)
+      && !excludedWindowNames.some((pattern) => pattern.test(name));
   });
   return selected ? {
     ...selected,

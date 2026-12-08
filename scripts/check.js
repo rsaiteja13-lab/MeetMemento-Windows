@@ -59,7 +59,14 @@ for (const match of elementBlock[1].matchAll(/'([^']+)'/g)) {
 }
 
 const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
-for (const expected of ['contextIsolation: true', 'nodeIntegration: false', 'sandbox: true', "audio: 'loopback'"]) {
+for (const expected of [
+  'contextIsolation: true',
+  'nodeIntegration: false',
+  'sandbox: true',
+  "audio: 'loopback'",
+  'mainWindow.getMediaSourceId()',
+  "mainWindow.on('page-title-updated'"
+]) {
   if (!main.includes(expected)) throw new Error(`Required security or capture setting is missing: ${expected}`);
 }
 

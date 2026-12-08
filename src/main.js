@@ -151,6 +151,13 @@ function createWindow() {
       autoplayPolicy: 'no-user-gesture-required'
     }
   });
+  // Keep the OS-level window identity stable even when a selected recording
+  // has a provider-like title. The detector also excludes this exact native
+  // window source ID, so playing “Zoom Meeting” can never look like a live call.
+  mainWindow.on('page-title-updated', (event) => {
+    event.preventDefault();
+    mainWindow.setTitle('MeetMemento');
+  });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -192,14 +199,24 @@ function listRunningMeetingApps() {
 }
 
 async function detectMeeting() {
+  const excludedSourceIds = new Set();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    excludedSourceIds.add(mainWindow.getMediaSourceId());
+  }
   const [sources, runningApps] = await Promise.all([
     desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false }),
     listRunningMeetingApps()
   ]);
   return {
-    source: chooseMeetingSource(sources, runningApps, selectedSource?.id),
+    source: chooseMeetingSource(
+      sources,
+      runningApps,
+      selectedSource?.id,
+      excludedSourceIds
+    ),
     sources,
-    runningApps
+    runningApps,
+    excludedSourceIds
   };
 }
 
@@ -446,7 +463,9 @@ async function startCapture(source, automatic) {
 
 async function startFromDetection(showError = true) {
   const detection = await detectMeeting();
-  const source = detection.source || (showError ? chooseManualSource(detection.sources) : null);
+  const source = detection.source || (showError
+    ? chooseManualSource(detection.sources, detection.excludedSourceIds)
+    : null);
   if (!source) {
     if (showError) publishState({ statusMessage: 'Open the meeting window, then choose Record meeting now again.' });
     showWindow();

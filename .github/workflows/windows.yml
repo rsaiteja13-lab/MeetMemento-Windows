@@ -44,10 +44,10 @@ jobs:
       - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
-          name: MeetMemento-Windows-0.10.1
+          name: MeetMemento-Windows-0.10.2
           path: |
-            dist/MeetMemento-Windows-0.10.1-*.exe
-            dist/MeetMemento-Windows-0.10.1-*.zip
+            dist/MeetMemento-Windows-0.10.2-*.exe
+            dist/MeetMemento-Windows-0.10.2-*.zip
           if-no-files-found: error
 
   publish-release-assets:
@@ -61,7 +61,7 @@ jobs:
       - name: Download verified Windows packages
         uses: actions/download-artifact@v4
         with:
-          name: MeetMemento-Windows-0.10.1
+          name: MeetMemento-Windows-0.10.2
           path: release-assets
 
       - name: Select release tag
@@ -70,7 +70,7 @@ jobs:
           if [ "${{ github.event_name }}" = "release" ]; then
             echo "RELEASE_TAG=${{ github.event.release.tag_name }}" >> "$GITHUB_ENV"
           else
-            echo "RELEASE_TAG=v0.10.1" >> "$GITHUB_ENV"
+            echo "RELEASE_TAG=v0.10.2" >> "$GITHUB_ENV"
           fi
 
       - name: Create verified Windows release
@@ -81,8 +81,8 @@ jobs:
           gh release view "$RELEASE_TAG" --repo rsaiteja13-lab/MeetMemento-Windows >/dev/null 2>&1 || gh release create "$RELEASE_TAG" \
             --repo rsaiteja13-lab/MeetMemento-Windows \
             --target main \
-            --title "MeetMemento for Windows 0.10.1" \
-            --notes "Verified x64 and ARM64 installers and portable packages. Includes reliable full-length video, clean system-audio playback, separate echo-reduced microphone capture, broader meeting detection, recovery safeguards, and multi-select deletion. Recordings and personal data are never included. These development packages are not Authenticode-signed, so Windows SmartScreen may show a warning."
+            --title "MeetMemento for Windows 0.10.2" \
+            --notes "Verified x64 and ARM64 installers and portable packages. Prevents playing a saved recording from triggering a new recording by pinning and excluding MeetMemento's own native window source. Also includes reliable full-length video, clean system-audio playback, separate echo-reduced microphone capture, recovery safeguards, and multi-select deletion. Recordings and personal data are never included. These development packages are not Authenticode-signed, so Windows SmartScreen may show a warning."
 
       - name: Attach Windows packages to release
         env:

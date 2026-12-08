@@ -90,3 +90,21 @@ test('manual recording can capture an unfamiliar meeting app without capturing M
   assert.equal(selected.providerName, 'Meeting');
   assert.equal(selected.manualFallback, true);
 });
+
+test('never treats the MeetMemento window as a meeting even when its visible title looks like Zoom', () => {
+  const selfId = 'window:4242:0';
+  const sources = [
+    { id: selfId, name: "Teja's Zoom Meeting" },
+    { id: 'zoom', name: 'Customer review - Zoom Meeting' }
+  ];
+  const selected = chooseMeetingSource(sources, new Set(['zoom']), null, new Set([selfId]));
+  assert.equal(selected.id, 'zoom');
+  assert.equal(
+    chooseMeetingSource([sources[0]], new Set(['zoom']), null, new Set([selfId])),
+    null
+  );
+  assert.equal(
+    chooseManualSource([sources[0]], new Set([selfId])),
+    null
+  );
+});

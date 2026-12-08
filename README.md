@@ -10,8 +10,8 @@ Looking for the Mac app? Use the separate [MeetMemento for macOS](https://github
 
 Use the installer matching the computer:
 
-- `MeetMemento-Windows-0.10.1-x64.exe` for most Intel and AMD Windows PCs.
-- `MeetMemento-Windows-0.10.1-arm64.exe` for Windows on ARM.
+- `MeetMemento-Windows-0.10.2-x64.exe` for most Intel and AMD Windows PCs.
+- `MeetMemento-Windows-0.10.2-arm64.exe` for Windows on ARM.
 - The matching `.zip` is a portable build that does not require installation.
 
 This development build is not code-signed. Windows SmartScreen may show **Windows protected your PC**; choose **More info**, confirm the publisher and file source, then choose **Run anyway**. A production release should be signed with an Authenticode certificate.
@@ -21,7 +21,7 @@ The first launch presents one guided setup. It enables automatic recording, opti
 ## How capture works
 
 - Meeting windows are detected in Zoom, Google Meet, Microsoft Teams, Webex, Slack Huddles, Jitsi, Whereby, RingCentral, GoTo, and unfamiliar apps with an unambiguous live-call title. Home screens, ended calls, and ordinary “meeting notes” windows are excluded.
-- Opening MeetMemento never starts a recording by itself. Automatic capture waits 15 seconds after launch, requires roughly eight seconds of the same stable meeting window, and applies a two-minute cooldown after an unusually short automatic recording so transient helper windows cannot create repeated 20-second files.
+- Opening MeetMemento or playing a saved recording never starts a new recording by itself. The app keeps a fixed native window identity, explicitly excludes its own capture-source ID, waits 15 seconds after launch, requires roughly eight seconds of the same stable meeting window, and applies a two-minute cooldown after an unusually short automatic recording so transient helper windows cannot create repeated 20-second files.
 - A stable 10 fps recording surface stays alive for the whole meeting. If the meeting app replaces its window during screen sharing or layout changes, the new source is attached without replacing the file's video track.
 - Windows loopback audio is mixed before it reaches the selected output device, so speakers, USB audio, Bluetooth headphones, and output-device changes are covered.
 - The current default microphone is echo-reduced, saved as a separate track, included in transcription input, and automatically reopened after an input-device change. It is not mixed over healthy system audio, which prevents duplicate playback and echo.
