@@ -4,7 +4,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { WAV_HEADER_BYTES, wavHeader } = require('./recording-writer');
 const { writeJsonAtomic } = require('./settings-store');
 
 function readMetadata(folderPath) {
@@ -44,19 +43,6 @@ function availableExportDestination(destinationRoot, baseName) {
   return destination;
 }
 
-function repairWavHeader(wavPath) {
-  const size = safeStat(wavPath)?.size || 0;
-  if (size <= WAV_HEADER_BYTES) return false;
-  const handle = fs.openSync(wavPath, 'r+');
-  try {
-    fs.writeSync(handle, wavHeader(size - WAV_HEADER_BYTES), 0, WAV_HEADER_BYTES, 0);
-    fs.fsyncSync(handle);
-  } finally {
-    fs.closeSync(handle);
-  }
-  return true;
-}
-
 class MeetingStore {
   constructor(recordingsRoot) {
     this.recordingsRoot = recordingsRoot;
@@ -89,32 +75,24 @@ class MeetingStore {
       const videoPath = safeStat(modernVideoPath) ? modernVideoPath : legacyVideoPath;
       const audioPath = path.join(folderPath, 'meeting-audio.webm');
       const microphonePath = path.join(folderPath, 'my-microphone.webm');
-      const wavPath = path.join(folderPath, 'transcription-input.wav');
       const videoStat = safeStat(videoPath);
       const audioStat = safeStat(audioPath);
       const microphoneStat = safeStat(microphonePath);
-      const wavStat = safeStat(wavPath);
       const videoValid = (videoStat?.size || 0) > 1024;
       const audioValid = (audioStat?.size || 0) > 256;
       const microphoneValid = (microphoneStat?.size || 0) > 256;
-      const speechInputValid = (wavStat?.size || 0) > WAV_HEADER_BYTES + 3200;
-      if (!videoValid && !audioValid && !microphoneValid && !speechInputValid) continue;
+      if (!videoValid && !audioValid && !microphoneValid) continue;
 
       const folderStartedAt = startedAtFromFolder(entry.name);
       let startedAt = new Date(session.startedAt || folderStartedAt || Date.now());
       if (Number.isNaN(startedAt.getTime())) startedAt = folderStartedAt || new Date();
-      const latestModifiedAt = [videoStat, audioStat, microphoneStat, wavStat]
+      const latestModifiedAt = [videoStat, audioStat, microphoneStat]
         .filter(Boolean)
         .map((stat) => stat.mtime)
         .sort((left, right) => right - left)[0] || startedAt;
       const warnings = ['MeetMemento recovered this recording after Windows or the app closed unexpectedly.'];
       if (!videoValid) warnings.push('Video was not finalized, but the available audio was preserved.');
       if (!audioValid) warnings.push('Meeting audio was not finalized.');
-      if (speechInputValid) {
-        try { repairWavHeader(wavPath); }
-        catch (error) { warnings.push(`Transcript audio recovery: ${error.message}`); }
-      }
-
       const metadata = {
         id: session.id || crypto.randomUUID(),
         title: session.title || 'Recovered meeting',
@@ -127,12 +105,13 @@ class MeetingStore {
         audioFile: audioValid ? path.basename(audioPath) : null,
         microphoneFile: microphoneValid ? path.basename(microphonePath) : null,
         transcriptFile: null,
-        transcriptionStatus: speechInputValid ? 'processing' : 'failed',
+        transcript: null,
+        transcriptionStatus: 'disabled',
         errorMessage: warnings.join(' ')
       };
       writeJsonAtomic(metadataPath, metadata);
       fs.rmSync(path.join(folderPath, 'recording-session.json'), { force: true });
-      recovered.push({ ...metadata, folderPath, wavPath });
+      recovered.push({ ...metadata, folderPath });
     }
     return recovered;
   }
@@ -160,11 +139,7 @@ class MeetingStore {
   fileUrl(id, kind) {
     const meeting = this.find(id);
     if (!meeting) return null;
-    const fileName = kind === 'video'
-      ? meeting.videoFile
-      : kind === 'audio'
-        ? meeting.audioFile
-        : meeting.transcriptFile;
+    const fileName = kind === 'video' ? meeting.videoFile : kind === 'audio' ? meeting.audioFile : null;
     if (!fileName) return null;
     const filePath = path.join(this.folder(meeting), path.basename(fileName));
     return fs.existsSync(filePath) ? pathToFileURL(filePath).href : null;
@@ -178,8 +153,7 @@ class MeetingStore {
     const names = [
       meeting.videoFile,
       meeting.audioFile,
-      meeting.microphoneFile,
-      meeting.transcriptFile
+      meeting.microphoneFile
     ].filter(Boolean);
     for (const name of names) {
       const fileName = path.basename(name);
@@ -215,7 +189,6 @@ module.exports = {
   MeetingStore,
   availableExportDestination,
   readMetadata,
-  repairWavHeader,
   safeName,
   startedAtFromFolder
 };

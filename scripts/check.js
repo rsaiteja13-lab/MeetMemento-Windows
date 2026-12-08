@@ -12,7 +12,6 @@ const required = [
   'src/renderer/index.html',
   'src/renderer/styles.css',
   'src/renderer/renderer.js',
-  'resources/transcribe.ps1',
   'resources/icon.png'
 ];
 
@@ -28,9 +27,7 @@ if (JSON.stringify(packagedFiles) !== JSON.stringify(['src/**/*', 'package.json'
   throw new Error('The Windows package must use the reviewed source-only allowlist.');
 }
 const resources = packageJson.build?.extraResources || [];
-if (resources.length !== 1 || resources[0].from !== 'resources/transcribe.ps1') {
-  throw new Error('The Windows package must include only the local transcription helper as an extra resource.');
-}
+if (resources.length !== 0) throw new Error('The Windows package must not include unreviewed extra resources.');
 
 const javascriptFiles = [];
 function collect(directory) {
@@ -68,6 +65,11 @@ for (const expected of [
   "mainWindow.on('page-title-updated'"
 ]) {
   if (!main.includes(expected)) throw new Error(`Required security or capture setting is missing: ${expected}`);
+}
+
+const productSource = [main, renderer, fs.readFileSync(path.join(root, 'src/preload.js'), 'utf8')].join('\n');
+if (/TranscriptService|transcribe\.ps1|queueTranscription|appendPcm|speech:probe/i.test(productSource)) {
+  throw new Error('Transcript generation must remain disabled in the Windows app.');
 }
 
 const forbiddenExtensions = new Set(['.mp3', '.m4a', '.wav', '.mp4', '.mov', '.webm', '.mkv']);

@@ -8,8 +8,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   includeMicrophone: true,
   launchAtLogin: true,
   consentAcknowledged: false,
-  onboardingCompleted: false,
-  speechLanguage: 'en-US'
+  onboardingCompleted: false
 });
 
 function writeJsonAtomic(filePath, value) {

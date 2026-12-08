@@ -1,7 +1,7 @@
 {
   "name": "meetmemento-windows",
-  "version": "0.10.2",
-  "description": "MeetMemento for Windows records meeting video, loopback audio, microphone audio, and local transcripts.",
+  "version": "0.10.3",
+  "description": "MeetMemento for Windows records meeting video, loopback audio, and microphone audio.",
   "main": "src/main.js",
   "author": "MeetMemento",
   "license": "UNLICENSED",
@@ -24,12 +24,6 @@
     "files": [
       "src/**/*",
       "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "resources/transcribe.ps1",
-        "to": "transcribe.ps1"
-      }
     ],
     "directories": {
       "output": "dist",

@@ -70,7 +70,7 @@
           <div class="empty-wave"></div>
         </div>
         <h2>No recording selected</h2>
-        <p>When a supported meeting starts, its video, audio, and transcript will be saved privately on this computer.</p>
+        <p>When a supported meeting starts, its video and audio will be saved privately on this computer.</p>
         <button id="emptyRecordButton" class="primary-button" type="button">Record an open meeting</button>
       </section>
 
@@ -80,7 +80,7 @@
           <div id="videoUnavailable" class="media-unavailable" hidden>
             <span aria-hidden="true">▱</span>
             <strong>Video is not available</strong>
-            <p>The audio and transcript may still be available below.</p>
+            <p>The audio may still be available below.</p>
           </div>
         </div>
 
@@ -97,17 +97,6 @@
             <p class="media-note">Uses clean computer audio to prevent speaker echo. Your processed microphone track remains available in downloaded files.</p>
             <p id="audioUnavailable" class="inline-message" hidden>Audio was not captured for this recording.</p>
           </article>
-
-          <article class="content-card transcript-card">
-            <div class="card-heading">
-              <div>
-                <p class="eyebrow">SEARCHABLE TEXT</p>
-                <h2>Transcript</h2>
-              </div>
-              <span id="transcriptBadge" class="state-badge">Pending</span>
-            </div>
-            <div id="transcriptContent" class="transcript-content"></div>
-          </article>
         </div>
       </section>
     </main>
@@ -119,7 +108,7 @@
         <div class="setup-logo"><span></span></div>
         <p>MeetMemento for Windows</p>
         <h1>Never lose the full meeting.</h1>
-        <p class="setup-lead">Automatically keep the meeting screen, clean meeting audio, a separate microphone track, and a local transcript—even when you switch headphones.</p>
+        <p class="setup-lead">Automatically keep the meeting screen, clean meeting audio, and a separate microphone track—even when you switch headphones.</p>
         <div class="setup-features">
           <div><span>✓</span><p><strong>Automatic capture</strong><br>Starts and stops with supported meeting apps.</p></div>
           <div><span>✓</span><p><strong>All audio outputs</strong><br>Speakers and headphones are covered.</p></div>
@@ -150,7 +139,7 @@
 
         <div id="setupProgress" class="setup-progress" hidden></div>
         <button id="finishSetup" class="primary-button wide large" type="button">Finish setup</button>
-        <p class="privacy-note">No recordings or transcripts are uploaded by MeetMemento.</p>
+        <p class="privacy-note">No recordings are uploaded by MeetMemento.</p>
       </div>
     </div>
   </div>
@@ -167,9 +156,7 @@
       <p class="privacy-note">Recording starts only after a meeting window remains reliably detected. Completed recordings older than 90 days are permanently deleted automatically.</p>
       <div class="settings-actions">
         <button id="openRecordingsFolder" class="secondary-button" type="button">Open recordings folder</button>
-        <button id="checkSpeech" class="secondary-button" type="button">Check transcript support</button>
       </div>
-      <p id="speechStatus" class="inline-message"></p>
     </form>
   </dialog>
 

@@ -29,7 +29,6 @@ const {
 } = require('./lib/meeting-lifecycle');
 const { RecordingWriter } = require('./lib/recording-writer');
 const { SettingsStore } = require('./lib/settings-store');
-const { TranscriptService } = require('./lib/transcript-service');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
@@ -39,7 +38,6 @@ let tray;
 let settingsStore;
 let meetingStore;
 let recordingWriter;
-let transcriptService;
 let pendingCaptureSourceId = null;
 let selectedSource = null;
 let detectorTimer = null;
@@ -65,7 +63,6 @@ let rendererRecoveryInProgress = false;
 let rendererRecoveryAttempts = [];
 let captureRecoveryAttempts = [];
 let captureStartupStartedAt = 0;
-let transcriptionQueue = Promise.resolve();
 
 function resourcesPath(fileName) {
   return app.isPackaged
@@ -285,40 +282,11 @@ function clearCaptureFinalizationWatchdog() {
   captureFinalizationTimer = null;
 }
 
-function queueTranscription(meeting) {
-  if (!meeting || meeting.transcriptionStatus !== 'processing') return;
-  const folderPath = meeting.folderPath || meetingStore.folder(meeting);
-  const wavPath = meeting.wavPath || path.join(folderPath, 'transcription-input.wav');
-  transcriptionQueue = transcriptionQueue.then(async () => {
-    try {
-      const result = await transcriptService.transcribe(
-        wavPath,
-        folderPath,
-        settingsStore.get().speechLanguage
-      );
-      meetingStore.update(meeting.id, {
-        transcriptFile: result.status === 'complete' ? 'transcript.txt' : null,
-        transcript: result.status === 'complete' ? result.transcript : null,
-        transcriptionStatus: result.status,
-        errorMessage: result.error || meeting.errorMessage
-      });
-    } catch (error) {
-      meetingStore.update(meeting.id, {
-        transcriptionStatus: 'failed',
-        errorMessage: [meeting.errorMessage, `Transcript unavailable: ${error.message}`].filter(Boolean).join(' ')
-      });
-    } finally {
-      send('library:changed');
-    }
-  }).catch(() => { /* keep later transcript jobs running */ });
-}
-
 function abortActiveRecording(message) {
   const recovered = recordingWriter.abort(message);
   applyAutomaticCooldown(recovered?.durationSeconds * 1000);
   if (!recovered) return null;
   send('library:changed');
-  queueTranscription(recovered);
   return recovered;
 }
 
@@ -485,17 +453,15 @@ async function requestStop(reason = null, suppressUntilMeetingEnds = false) {
   return true;
 }
 
-async function finishAndTranscribe(sessionId, details) {
+async function finishRecording(sessionId, details) {
   clearCaptureStartupWatchdog();
   clearCaptureFinalizationWatchdog();
   const meeting = recordingWriter.finish(sessionId, details);
   applyAutomaticCooldown(meeting.durationSeconds * 1000);
   selectedSource = null;
   manualFallbackCapture = false;
-  publishState({ captureState: 'ready', activeSource: null, statusMessage: 'Recording saved. Creating the transcript locally…' });
+  publishState({ captureState: 'ready', activeSource: null, statusMessage: 'Recording saved with its available video and audio.' });
   send('library:changed');
-
-  queueTranscription(meeting);
   finishQuitIfRequested();
   return meeting;
 }
@@ -522,7 +488,6 @@ function registerIpc() {
     applyLoginItem(settings);
     return settings;
   });
-  ipcMain.handle('speech:probe', () => transcriptService.probe());
   ipcMain.on('renderer:heartbeat', () => {
     rendererLastHeartbeatAt = Date.now();
   });
@@ -550,11 +515,7 @@ function registerIpc() {
     recordingWriter.append(sessionId, kind, Buffer.from(data));
     return true;
   });
-  ipcMain.handle('recording:pcm', (_event, { sessionId, data }) => {
-    recordingWriter.appendPcm(sessionId, Buffer.from(data));
-    return true;
-  });
-  ipcMain.handle('recording:finish', (_event, { sessionId, details }) => finishAndTranscribe(sessionId, details));
+  ipcMain.handle('recording:finish', (_event, { sessionId, details }) => finishRecording(sessionId, details));
   ipcMain.on('capture:failed', (_event, payload) => {
     const detail = typeof payload === 'string' ? { message: payload, retry: false } : payload || {};
     const message = detail.message || 'Recording stopped unexpectedly.';
@@ -627,7 +588,6 @@ function registerIpc() {
       child.unref();
     }
   });
-  ipcMain.handle('app:open-speech-settings', () => shell.openExternal('ms-settings:speech'));
 }
 
 app.on('second-instance', showWindow);
@@ -638,7 +598,6 @@ async function bootApplication() {
   settingsStore = new SettingsStore(settingsPath());
   meetingStore = new MeetingStore(recordingsRoot());
   recordingWriter = new RecordingWriter(recordingsRoot());
-  transcriptService = new TranscriptService(resourcesPath('transcribe.ps1'));
   const recoveredMeetings = meetingStore.recoverInterruptedRecordings();
   automaticStartNotBefore = Date.now() + AUTOMATIC_START_DELAY_MS;
   runRetentionCleanup();
@@ -660,13 +619,6 @@ async function bootApplication() {
   createWindow();
   createTray();
   applyLoginItem();
-  for (const meeting of meetingStore.list().filter((item) => item.transcriptionStatus === 'processing')) {
-    queueTranscription({
-      ...meeting,
-      folderPath: meetingStore.folder(meeting),
-      wavPath: path.join(meetingStore.folder(meeting), 'transcription-input.wav')
-    });
-  }
   if (recoveredMeetings.length > 0) {
     publishState({
       statusMessage: recoveredMeetings.length === 1

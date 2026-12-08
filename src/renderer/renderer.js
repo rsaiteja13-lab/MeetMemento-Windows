@@ -7,10 +7,10 @@ const elements = Object.fromEntries([
   'meetingCount', 'meetingList', 'openRecycleBin', 'openSettings', 'detailPane', 'meetingTitle',
   'meetingMeta', 'meetingActions', 'renameMeeting', 'exportMeeting', 'deleteMeeting', 'statusBanner',
   'emptyState', 'emptyRecordButton', 'meetingDetail', 'videoPlayer', 'videoUnavailable', 'audioPlayer',
-  'audioUnavailable', 'openMeetingFolder', 'transcriptBadge', 'transcriptContent', 'setupAutoRecord',
+  'audioUnavailable', 'openMeetingFolder', 'setupAutoRecord',
   'setupMicrophone', 'setupLogin', 'setupConsent', 'setupProgress', 'finishSetup', 'settingsDialog',
-  'autoRecordSetting', 'microphoneSetting', 'loginSetting', 'openRecordingsFolder', 'checkSpeech',
-  'speechStatus', 'captureCanvas', 'captureSourceVideo', 'homeButton', 'selectMeetings',
+  'autoRecordSetting', 'microphoneSetting', 'loginSetting', 'openRecordingsFolder',
+  'captureCanvas', 'captureSourceVideo', 'homeButton', 'selectMeetings',
   'bulkMeetingActions', 'selectAllMeetings', 'selectedMeetingCount', 'deleteSelectedMeetings'
 ].map((id) => [id, document.getElementById(id)]));
 
@@ -69,10 +69,9 @@ function selectedMeeting() {
 
 function statusCopy() {
   const { captureState, meetingState } = viewState.app;
-  if (captureState === 'recording') return ['Recording meeting', 'Video, clean meeting audio, microphone, and transcript audio are being saved.', 'Stop and save', 'recording'];
+  if (captureState === 'recording') return ['Recording meeting', 'Video, clean meeting audio, and your microphone are being saved.', 'Stop and save', 'recording'];
   if (captureState === 'starting') return ['Starting recording…', 'Connecting to the active meeting window.', 'Starting…', 'waiting'];
   if (captureState === 'stopping') return ['Saving recording…', 'Finishing the video and audio files safely.', 'Saving…', 'waiting'];
-  if (captureState === 'transcribing') return ['Creating transcript…', 'Your audio and video are already saved.', 'Working…', 'waiting'];
   if (captureState === 'failed') return ['Recording needs attention', viewState.app.statusMessage || 'Open MeetMemento to review the issue.', 'Try again', 'waiting'];
   if (meetingState === 'in-meeting') return ['Meeting found', 'Automatic recording will begin in a moment.', 'Record meeting now', 'waiting'];
   if (meetingState === 'open') return ['Meeting app is open', 'Join a call and recording will start automatically.', 'Record meeting now', ''];
@@ -85,7 +84,7 @@ function renderCaptureStatus() {
   elements.captureDescription.textContent = description;
   elements.captureButton.textContent = button;
   elements.captureDot.className = `status-dot ${dotClass}`.trim();
-  elements.captureButton.disabled = ['starting', 'stopping', 'transcribing'].includes(viewState.app.captureState);
+  elements.captureButton.disabled = ['starting', 'stopping'].includes(viewState.app.captureState);
   elements.emptyRecordButton.disabled = elements.captureButton.disabled;
   elements.statusBanner.hidden = !viewState.app.statusMessage;
   elements.statusBanner.textContent = viewState.app.statusMessage || '';
@@ -98,9 +97,7 @@ function requestDelete(meeting) {
   api.deleteMeeting(meeting.id).then(refreshLibrary).catch(showError);
 }
 
-function selectableMeetings() {
-  return viewState.meetings.filter((meeting) => meeting.transcriptionStatus !== 'processing');
-}
+function selectableMeetings() { return viewState.meetings; }
 
 function renderBulkMeetingActions() {
   const selectable = selectableMeetings();
@@ -121,7 +118,6 @@ function endMeetingSelection() {
 }
 
 function toggleMeetingSelection(meeting) {
-  if (meeting.transcriptionStatus === 'processing') return;
   if (viewState.selectedIds.has(meeting.id)) viewState.selectedIds.delete(meeting.id);
   else viewState.selectedIds.add(meeting.id);
   renderMeetingList();
@@ -163,8 +159,7 @@ function renderMeetingList() {
 
     const row = document.createElement('div');
     const bulkSelected = viewState.selectedIds.has(meeting.id);
-    const selectionDisabled = viewState.selectionMode && meeting.transcriptionStatus === 'processing';
-    row.className = `meeting-row${!viewState.selectionMode && meeting.id === viewState.selectedId ? ' active' : ''}${bulkSelected ? ' bulk-selected' : ''}${selectionDisabled ? ' selection-disabled' : ''}`;
+    row.className = `meeting-row${!viewState.selectionMode && meeting.id === viewState.selectedId ? ' active' : ''}${bulkSelected ? ' bulk-selected' : ''}`;
     row.tabIndex = 0;
     row.setAttribute('role', viewState.selectionMode ? 'checkbox' : 'button');
     row.setAttribute('aria-label', viewState.selectionMode ? `Select ${meeting.title}` : `Open ${meeting.title}`);
@@ -248,16 +243,6 @@ async function renderMeetingDetail() {
   elements.audioPlayer.hidden = !audioUrl;
   if (audioUrl) elements.audioPlayer.src = audioUrl;
 
-  const transcriptStatus = meeting.transcriptionStatus || 'pending';
-  elements.transcriptBadge.textContent = transcriptStatus === 'complete' ? 'Ready' : transcriptStatus === 'failed' ? 'Unavailable' : 'Processing';
-  elements.transcriptBadge.className = `state-badge ${transcriptStatus}`;
-  if (meeting.transcript) {
-    elements.transcriptContent.textContent = meeting.transcript;
-  } else if (transcriptStatus === 'processing') {
-    elements.transcriptContent.innerHTML = '<span class="placeholder">MeetMemento is creating the local transcript. Audio and video are already safe.</span>';
-  } else {
-    elements.transcriptContent.innerHTML = `<span class="placeholder">${escapeHtml(meeting.errorMessage || 'A transcript could not be created from this recording.')}</span>`;
-  }
 }
 
 async function refreshLibrary() {
@@ -295,16 +280,15 @@ class CaptureController {
     this.displayStream = null;
     this.microphoneStream = null;
     this.audioContext = null;
-    this.mixBus = null;
     this.playbackBus = null;
+    this.playbackAnalyser = null;
+    this.playbackSamples = null;
     this.mediaDestination = null;
     this.systemAudioSource = null;
     this.systemAnalyser = null;
     this.systemSamples = null;
     this.microphoneSource = null;
     this.silentSource = null;
-    this.processor = null;
-    this.processorMute = null;
     this.canvasStream = null;
     this.videoRecorder = null;
     this.audioRecorder = null;
@@ -313,8 +297,6 @@ class CaptureController {
     this.startedAt = null;
     this.appendQueue = Promise.resolve();
     this.drawTimer = null;
-    this.pcmChunks = [];
-    this.pcmBytes = 0;
     this.warnings = [];
     this.audioPeak = 0;
     this.systemAudioPeak = 0;
@@ -384,7 +366,6 @@ class CaptureController {
     this.systemAnalyser = this.audioContext.createAnalyser();
     this.systemAnalyser.fftSize = 1024;
     this.systemSamples = new Float32Array(this.systemAnalyser.fftSize);
-    this.systemAudioSource.connect(this.mixBus);
     this.systemAudioSource.connect(this.playbackBus);
     this.systemAudioSource.connect(this.systemAnalyser);
   }
@@ -404,6 +385,10 @@ class CaptureController {
       if (elements.captureSourceVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         context.drawImage(elements.captureSourceVideo, 0, 0, canvas.width, canvas.height);
       }
+      if (this.playbackAnalyser) {
+        this.playbackAnalyser.getFloatTimeDomainData(this.playbackSamples);
+        for (const sample of this.playbackSamples) this.audioPeak = Math.max(this.audioPeak, Math.abs(sample));
+      }
       if (this.systemAnalyser) {
         this.systemAnalyser.getFloatTimeDomainData(this.systemSamples);
         for (const sample of this.systemSamples) this.systemAudioPeak = Math.max(this.systemAudioPeak, Math.abs(sample));
@@ -416,24 +401,18 @@ class CaptureController {
 
   configureAudio() {
     this.audioContext = new AudioContext({ latencyHint: 'playback' });
-    this.mixBus = this.audioContext.createGain();
     this.playbackBus = this.audioContext.createGain();
     this.mediaDestination = this.audioContext.createMediaStreamDestination();
     this.playbackBus.connect(this.mediaDestination);
+    this.playbackAnalyser = this.audioContext.createAnalyser();
+    this.playbackAnalyser.fftSize = 1024;
+    this.playbackSamples = new Float32Array(this.playbackAnalyser.fftSize);
+    this.playbackBus.connect(this.playbackAnalyser);
 
     this.silentSource = this.audioContext.createConstantSource();
     this.silentSource.offset.value = 0;
-    this.silentSource.connect(this.mixBus);
     this.silentSource.connect(this.playbackBus);
     this.silentSource.start();
-
-    this.processor = this.audioContext.createScriptProcessor(4096, 2, 1);
-    this.processorMute = this.audioContext.createGain();
-    this.processorMute.gain.value = 0;
-    this.mixBus.connect(this.processor);
-    this.processor.connect(this.processorMute);
-    this.processorMute.connect(this.audioContext.destination);
-    this.processor.onaudioprocess = (event) => this.handleAudioProcess(event);
   }
 
   async openMicrophone(reportFailure = true) {
@@ -442,7 +421,7 @@ class CaptureController {
       const next = await navigator.mediaDevices.getUserMedia({
         video: false,
         // Windows/Chromium can remove speaker playback from the microphone
-        // before it reaches the transcript and the separately saved mic track.
+        // before it reaches the separately saved mic track.
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       if (this.microphoneSource) {
@@ -452,7 +431,6 @@ class CaptureController {
       this.microphoneStream?.getTracks().forEach((track) => track.stop());
       this.microphoneStream = next;
       this.microphoneSource = this.audioContext.createMediaStreamSource(next);
-      this.microphoneSource.connect(this.mixBus);
       this.connectMicrophoneToPlaybackIfNeeded();
     } catch (error) {
       if (reportFailure) this.warnings.push(`Microphone was not included: ${error.message}`);
@@ -480,35 +458,6 @@ class CaptureController {
     if (!this.active || this.stopping) return;
     await this.reopenMicrophone();
     if (this.currentSource) await this.replaceSource(this.currentSource, false);
-  }
-
-  handleAudioProcess(event) {
-    if (!this.active || this.stopping || !this.sessionId) return;
-    const input = event.inputBuffer;
-    const mono = new Float32Array(input.length);
-    for (let channel = 0; channel < input.numberOfChannels; channel += 1) {
-      const data = input.getChannelData(channel);
-      for (let index = 0; index < data.length; index += 1) mono[index] += data[index] / input.numberOfChannels;
-    }
-    const pcm = downsampleToPcm16(mono, input.sampleRate, 16000);
-    for (const sample of mono) this.audioPeak = Math.max(this.audioPeak, Math.abs(sample));
-    this.pcmChunks.push(new Uint8Array(pcm.buffer));
-    this.pcmBytes += pcm.byteLength;
-    if (this.pcmBytes >= 32000) this.flushPcm();
-  }
-
-  flushPcm() {
-    if (!this.sessionId || this.pcmBytes === 0) return;
-    const combined = new Uint8Array(this.pcmBytes);
-    let offset = 0;
-    for (const chunk of this.pcmChunks) {
-      combined.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    this.pcmChunks = [];
-    this.pcmBytes = 0;
-    const sessionId = this.sessionId;
-    this.appendQueue = this.appendQueue.then(() => api.appendPcm(sessionId, combined.buffer));
   }
 
   mimeType(candidates) {
@@ -623,7 +572,6 @@ class CaptureController {
         this.stopRecorder(this.audioRecorder),
         this.stopRecorder(this.microphoneRecorder)
       ]);
-      this.flushPcm();
       await withTimeout(this.appendQueue, 8000, 'Pending recording data did not finish writing.');
     } catch (error) {
       this.warnings.push(error.message);
@@ -693,7 +641,6 @@ class CaptureController {
         this.stopRecorder(this.audioRecorder),
         this.stopRecorder(this.microphoneRecorder)
       ]);
-      this.flushPcm();
       await this.appendQueue;
       const durationSeconds = this.startedAt ? (Date.now() - this.startedAt.getTime()) / 1000 : 0;
       if (durationSeconds >= 5 && this.audioPeak < 0.001) {
@@ -728,13 +675,10 @@ class CaptureController {
     this.drawTimer = null;
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.healthTimer = null;
-    this.processor && (this.processor.onaudioprocess = null);
     try { this.systemAudioSource?.disconnect(); } catch { /* no-op */ }
     try { this.systemAnalyser?.disconnect(); } catch { /* no-op */ }
     try { this.microphoneSource?.disconnect(); } catch { /* no-op */ }
-    try { this.processor?.disconnect(); } catch { /* no-op */ }
-    try { this.processorMute?.disconnect(); } catch { /* no-op */ }
-    try { this.mixBus?.disconnect(); } catch { /* no-op */ }
+    try { this.playbackAnalyser?.disconnect(); } catch { /* no-op */ }
     try { this.playbackBus?.disconnect(); } catch { /* no-op */ }
     try { this.silentSource?.stop(); } catch { /* no-op */ }
     for (const stream of [this.displayStream, this.microphoneStream, this.canvasStream]) {
@@ -763,21 +707,6 @@ function withTimeout(promise, timeoutMs, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function downsampleToPcm16(input, sourceRate, targetRate) {
-  const ratio = sourceRate / targetRate;
-  const outputLength = Math.max(1, Math.floor(input.length / ratio));
-  const output = new Int16Array(outputLength);
-  for (let outputIndex = 0; outputIndex < outputLength; outputIndex += 1) {
-    const start = Math.floor(outputIndex * ratio);
-    const end = Math.max(start + 1, Math.min(input.length, Math.floor((outputIndex + 1) * ratio)));
-    let total = 0;
-    for (let inputIndex = start; inputIndex < end; inputIndex += 1) total += input[inputIndex];
-    const sample = Math.max(-1, Math.min(1, total / (end - start)));
-    output[outputIndex] = sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767);
-  }
-  return output;
-}
-
 const capture = new CaptureController();
 
 async function beginSetup() {
@@ -790,7 +719,7 @@ async function beginSetup() {
   elements.finishSetup.disabled = true;
   elements.setupProgress.hidden = false;
   elements.setupProgress.className = 'setup-progress';
-  elements.setupProgress.textContent = 'Checking Windows audio and transcript support…';
+  elements.setupProgress.textContent = 'Checking Windows audio access…';
   let micMessage = '';
   if (elements.setupMicrophone.checked) {
     try {
@@ -801,17 +730,12 @@ async function beginSetup() {
       micMessage = ' Microphone access is off; computer audio will still be recorded.';
     }
   }
-  const speech = await api.probeSpeech();
-  const transcriptMessage = speech.available
-    ? ` Local transcripts are ready${speech.languages?.length ? ` (${speech.languages.join(', ')})` : ''}.`
-    : ' Audio and video are ready. Install a Windows speech language later if you want local transcripts.';
   viewState.settings = await api.completeOnboarding({
     autoRecord: elements.setupAutoRecord.checked,
     includeMicrophone: elements.setupMicrophone.checked,
-    launchAtLogin: elements.setupLogin.checked,
-    speechLanguage: speech.languages?.includes('en-US') ? 'en-US' : speech.languages?.[0] || 'en-US'
+    launchAtLogin: elements.setupLogin.checked
   });
-  elements.setupProgress.textContent = `${micMessage}${transcriptMessage}`.trim();
+  elements.setupProgress.textContent = `Video and computer audio are ready.${micMessage}`.trim();
   updateSettingsControls();
   setTimeout(() => {
     elements.onboarding.hidden = true;
@@ -867,13 +791,6 @@ elements.finishSetup.addEventListener('click', beginSetup);
 elements.autoRecordSetting.addEventListener('change', (event) => updateSetting('autoRecord', event.target.checked));
 elements.microphoneSetting.addEventListener('change', (event) => updateSetting('includeMicrophone', event.target.checked));
 elements.loginSetting.addEventListener('change', (event) => updateSetting('launchAtLogin', event.target.checked));
-elements.checkSpeech.addEventListener('click', async () => {
-  elements.speechStatus.textContent = 'Checking Windows speech support…';
-  const result = await api.probeSpeech();
-  elements.speechStatus.textContent = result.available
-    ? `Local transcript support is ready${result.languages?.length ? `: ${result.languages.join(', ')}` : '.'}`
-    : `${result.message || 'No Windows speech language was found.'} Use Windows Settings → Time & language → Speech to install one.`;
-});
 elements.renameMeeting.addEventListener('click', async () => {
   const meeting = selectedMeeting();
   if (!meeting) return;
@@ -887,7 +804,7 @@ elements.exportMeeting.addEventListener('click', async () => {
   if (!meeting) return;
   const destination = await api.exportMeeting(meeting.id);
   if (destination) {
-    viewState.app.statusMessage = `Available video, meeting audio, microphone, and transcript files copied to ${destination}`;
+    viewState.app.statusMessage = `Available video, meeting audio, and microphone files copied to ${destination}`;
     renderCaptureStatus();
   }
 });
